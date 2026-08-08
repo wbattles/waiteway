@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   waiteway:
   - apiVersion: v2
+    appVersion: 1.4.3
+    created: "2026-08-08T15:32:04.050774374Z"
+    description: Simple API gateway for Waisuite apps
+    digest: 7533cdb6d515c7578f2f3ed375b721e2b0075d2aa11606cdd86faea7e5bdf34f
+    name: waiteway
+    type: application
+    urls:
+    - https://github.com/wbattles/waiteway/releases/download/waiteway-0.1.7/waiteway-0.1.7.tgz
+    version: 0.1.7
+  - apiVersion: v2
     appVersion: 1.4.1
     created: "2026-07-11T23:38:10.172420279Z"
     description: Simple API gateway for Waisuite apps
@@ -71,4 +81,4 @@ entries:
     urls:
     - https://github.com/wbattles/waiteway/releases/download/waiteway-0.1.0/waiteway-0.1.0.tgz
     version: 0.1.0
-generated: "2026-07-11T23:38:10.172446207Z"
+generated: "2026-08-08T15:32:04.050806151Z"
