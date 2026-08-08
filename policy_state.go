@@ -313,7 +313,11 @@ func putCacheRecorder(recorder *cacheRecorder) {
 }
 
 func cacheKey(r *http.Request) string {
-	return r.Method + " " + r.URL.RequestURI()
+	// Accept-Encoding and Origin change the response we forward (compressed
+	// variants, reflected CORS origin), so they must partition the cache.
+	return r.Method + " " + r.URL.RequestURI() +
+		"\x00" + r.Header.Get("Accept-Encoding") +
+		"\x00" + r.Header.Get("Origin")
 }
 
 func copyResponse(w http.ResponseWriter, recorder *cacheRecorder, cacheState string) {
@@ -349,5 +353,18 @@ func cloneHeader(header http.Header) http.Header {
 }
 
 func shouldCacheRouteResponse(route compiledRoute, r *http.Request) bool {
-	return route.policy != nil && route.policy.cache != nil && r.Method == http.MethodGet
+	if route.policy == nil || route.policy.cache == nil || r.Method != http.MethodGet {
+		return false
+	}
+	// Responses on authenticated routes are per-user; the cache is shared, so
+	// serving them to later requesters would leak one user's response to
+	// another. Credentials on the request get the same treatment even when the
+	// policy doesn't require them, since the upstream may still vary on them.
+	if route.policy.RequireAPIKey || route.policy.RequireUserAuth {
+		return false
+	}
+	if r.Header.Get("Authorization") != "" || r.Header.Get("X-API-Key") != "" {
+		return false
+	}
+	return true
 }

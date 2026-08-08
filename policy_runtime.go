@@ -113,6 +113,7 @@ var errPayloadTooLarge = fmt.Errorf("payload too large")
 var errResponseTooLarge = errors.New("response too large")
 
 const defaultRequestBodyProcessLimit = int64(10 << 20)
+const defaultResponseBodyProcessLimit = int64(10 << 20)
 
 func processRequestBody(policy *compiledPolicy, r *http.Request) error {
 	if policy == nil || !shouldReadBody(r.Method) {
@@ -194,20 +195,29 @@ func applyResponsePolicy(policy *compiledPolicy, resp *http.Response) error {
 		return nil
 	}
 
-	limit := int64(0)
+	limit := defaultResponseBodyProcessLimit
 	if policy.MaxResponseBytes > 0 {
-		limit = policy.MaxResponseBytes + 1
-	} else {
-		limit = 10 << 20
+		limit = policy.MaxResponseBytes
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return err
 	}
-	_ = resp.Body.Close()
 	if policy.MaxResponseBytes > 0 && int64(len(body)) > policy.MaxResponseBytes {
+		// the proxy closes resp.Body when ModifyResponse returns an error
 		return errResponseTooLarge
 	}
+	if policy.MaxResponseBytes <= 0 && int64(len(body)) > defaultResponseBodyProcessLimit {
+		// The body is too large to buffer for the transform. Stream it through
+		// untouched — truncating it while rewriting Content-Length would hand
+		// the client a corrupted response that looks complete.
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
+		return nil
+	}
+	_ = resp.Body.Close()
 	if policy.ResponseTransformFind != "" {
 		body = bytes.ReplaceAll(body, []byte(policy.ResponseTransformFind), []byte(policy.ResponseTransformReplace))
 	}
