@@ -1,6 +1,7 @@
 image:
   repository: ghcr.io/wbattles/waiteway
-  tag: v1.4.3
+  # defaults to v<appVersion> from Chart.yaml; set only to override
+  tag: ""
   pullPolicy: IfNotPresent
 
 # must stay 1: waiteway uses SQLite on a single ReadWriteOnce volume

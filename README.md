@@ -131,6 +131,23 @@ The first admin is created on startup if no users exist. Set `WAITEWAY_ADMIN_USE
 | `WAITEWAY_ADMIN_LISTEN` | `:9090` | admin listen address |
 | `WAITEWAY_CA_CERT` | unset | path to a PEM file with extra root certs (see [Private certificates](#private-certificates)) |
 
+## Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+Use [conventional commits](https://www.conventionalcommits.org/) on PRs merged to main:
+
+- `fix:` — patch release
+- `feat:` — minor release
+- `feat!:` / `BREAKING CHANGE:` — major release
+- `chore:`, `ci:`, `docs:`, `test:`, `refactor:` — no release
+
+Each merge updates a standing release PR with the pending changelog and version
+bumps (`version.txt`, chart `version`/`appVersion`). Merging that release PR
+tags the release, publishes the image to GHCR, and publishes the chart. Nothing
+else publishes: plain merges to main never overwrite released image tags.
+
+Never edit `version.txt`, `CHANGELOG.md`, or the chart versions by hand.
+
 ## Private certificates
 
 For upstreams using private CAs, self-signed certs, or networks that re-sign HTTPS traffic (Zscaler, Netskope, homelab, internal services). Point `WAITEWAY_CA_CERT` at a PEM file with the root cert(s).
