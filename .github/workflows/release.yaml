@@ -9,15 +9,41 @@ permissions:
   contents: write
   pull-requests: write
 
+# serialize releases; a queued run picks up whatever merged in the meantime
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release-please:
     runs-on: ubuntu-latest
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      version: ${{ steps.release.outputs.version }}
+      release_created: ${{ steps.finalize.outputs.release_created == 'true' || steps.release.outputs.release_created == 'true' }}
+      version: ${{ steps.finalize.outputs.version || steps.release.outputs.version }}
     steps:
-      - name: Run release-please
+      - name: Update release PR
         id: release
+        uses: googleapis/release-please-action@v4
+
+      # Continuous deployment: every merge to main ships. The release PR is
+      # merged immediately, and because pushes made with GITHUB_TOKEN don't
+      # trigger new workflow runs, release-please runs a second time in this
+      # same run to create the tag and GitHub release.
+      - name: Merge release PR
+        if: ${{ steps.release.outputs.pr }}
+        run: |
+          pr='${{ fromJson(steps.release.outputs.pr).number }}'
+          for attempt in 1 2 3; do
+            gh pr merge --squash "$pr" --repo "$GITHUB_REPOSITORY" && exit 0
+            sleep 10
+          done
+          exit 1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create release
+        id: finalize
+        if: ${{ steps.release.outputs.pr }}
         uses: googleapis/release-please-action@v4
 
   # Tags created with GITHUB_TOKEN do not trigger other workflows, so the

@@ -141,10 +141,10 @@ Use [conventional commits](https://www.conventionalcommits.org/) on PRs merged t
 - `feat!:` / `BREAKING CHANGE:` — major release
 - `chore:`, `ci:`, `docs:`, `test:`, `refactor:` — no release
 
-Each merge updates a standing release PR with the pending changelog and version
-bumps (`version.txt`, chart `version`/`appVersion`). Merging that release PR
-tags the release, publishes the image to GHCR, and publishes the chart. Nothing
-else publishes: plain merges to main never overwrite released image tags.
+Deployment is continuous: every release-triggering merge to main automatically
+updates and merges the release PR, tags the release, publishes the image to
+GHCR, and publishes the chart. Flux picks up the new image tag from there.
+Nothing else publishes: image tags are only ever written once, at release.
 
 Never edit `version.txt`, `CHANGELOG.md`, or the chart versions by hand.
 
