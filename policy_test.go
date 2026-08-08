@@ -230,6 +230,13 @@ func TestPolicyPayloadLimit(t *testing.T) {
 	if resp.StatusCode != 413 {
 		t.Fatalf("expected 413 for large body, got %d", resp.StatusCode)
 	}
+
+	// the limit applies to any method carrying a body, not just POST/PUT/PATCH
+	req, _ := http.NewRequest(http.MethodDelete, gw.URL+"/test", strings.NewReader("this is way too long for the limit"))
+	resp, _ = http.DefaultClient.Do(req)
+	if resp.StatusCode != 413 {
+		t.Fatalf("expected 413 for large DELETE body, got %d", resp.StatusCode)
+	}
 }
 
 func TestPolicyRequestTransform(t *testing.T) {
@@ -355,6 +362,141 @@ func TestPolicyCaching(t *testing.T) {
 	}
 	if callCount != 1 {
 		t.Fatalf("upstream should have been called once, called %d times", callCount)
+	}
+}
+
+func TestPolicyCacheSkipsAuthenticatedRoutes(t *testing.T) {
+	callCount := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.Write([]byte(fmt.Sprintf("call %d", callCount)))
+	}))
+	defer upstream.Close()
+
+	gw := testGateway(t, upstream, Policy{
+		Name:            "authcache",
+		CacheTTLSeconds: 60,
+		RequireUserAuth: true,
+	})
+	defer gw.Close()
+
+	get := func() string {
+		req, _ := http.NewRequest("GET", gw.URL+"/test", nil)
+		req.SetBasicAuth("user", "pass")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return string(body)
+	}
+
+	if got := get(); got != "call 1" {
+		t.Fatalf("first call: expected 'call 1', got %q", got)
+	}
+	if got := get(); got != "call 2" {
+		t.Fatalf("authenticated responses must not be cached: expected 'call 2', got %q", got)
+	}
+}
+
+func TestPolicyCacheSkipsRequestsWithCredentials(t *testing.T) {
+	callCount := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.Write([]byte(fmt.Sprintf("call %d", callCount)))
+	}))
+	defer upstream.Close()
+
+	gw := testGateway(t, upstream, Policy{
+		Name:            "credcache",
+		CacheTTLSeconds: 60,
+	})
+	defer gw.Close()
+
+	req, _ := http.NewRequest("GET", gw.URL+"/test", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	resp, _ := http.DefaultClient.Do(req)
+	io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	req, _ = http.NewRequest("GET", gw.URL+"/test", nil)
+	req.Header.Set("Cookie", "session=abc123")
+	resp, _ = http.DefaultClient.Do(req)
+	io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	// a plain request must not be served either credentialed response
+	resp, _ = http.Get(gw.URL + "/test")
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "call 3" {
+		t.Fatalf("expected 'call 3', got %q", string(body))
+	}
+}
+
+func TestPolicyCacheKeyIncludesAcceptEncoding(t *testing.T) {
+	callCount := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount++
+		w.Write([]byte(fmt.Sprintf("call %d", callCount)))
+	}))
+	defer upstream.Close()
+
+	gw := testGateway(t, upstream, Policy{
+		Name:            "enccache",
+		CacheTTLSeconds: 60,
+	})
+	defer gw.Close()
+
+	get := func(encoding string) {
+		req, _ := http.NewRequest("GET", gw.URL+"/test", nil)
+		req.Header.Set("Accept-Encoding", encoding)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.ReadAll(resp.Body)
+		resp.Body.Close()
+	}
+
+	get("gzip")
+	get("identity")
+	if callCount != 2 {
+		t.Fatalf("different Accept-Encoding values must not share a cache entry, upstream called %d times", callCount)
+	}
+}
+
+func TestPolicyResponseTransformLargeBodyPassthrough(t *testing.T) {
+	// larger than defaultResponseBodyProcessLimit so the transform can't
+	// buffer it; the body must arrive intact (untransformed), not truncated
+	largeBody := "hello " + strings.Repeat("x", int(defaultResponseBodyProcessLimit))
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, largeBody)
+	}))
+	defer upstream.Close()
+
+	gw := testGateway(t, upstream, Policy{
+		Name:                     "bigtransform",
+		ResponseTransformFind:    "hello",
+		ResponseTransformReplace: "goodbye",
+	})
+	defer gw.Close()
+
+	resp, err := http.Get(gw.URL + "/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) != len(largeBody) {
+		t.Fatalf("expected full body of %d bytes, got %d", len(largeBody), len(body))
+	}
+	if !strings.HasPrefix(string(body[:16]), "hello ") {
+		t.Fatalf("oversized body should pass through untransformed, got prefix %q", string(body[:16]))
 	}
 }
 

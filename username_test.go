@@ -17,6 +17,17 @@ func TestCreateUserRejectsUsernameWithSpaces(t *testing.T) {
 	}
 }
 
+func TestNormalizeUsernameRejectsMarkupCharacters(t *testing.T) {
+	for _, username := range []string{`ab"cd`, "ab<cd", "ab>cd", "ab/cd", "ab'cd"} {
+		if _, err := normalizeUsername(username); err == nil {
+			t.Fatalf("expected %q to be rejected", username)
+		}
+	}
+	if _, err := normalizeUsername("valid.user_1-x"); err != nil {
+		t.Fatalf("expected valid username to pass, got %v", err)
+	}
+}
+
 func TestCreateUserSurfacesDuplicateUsernameError(t *testing.T) {
 	store, err := openStore(":memory:")
 	if err != nil {

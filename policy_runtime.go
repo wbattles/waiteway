@@ -12,15 +12,6 @@ import (
 	"time"
 )
 
-func shouldReadBody(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
-		return true
-	default:
-		return false
-	}
-}
-
 func (g *Gateway) authorizePolicy(route compiledRoute, r *http.Request, hasAPIKeyUser bool, clientIP netip.Addr, hasClientIP bool, now time.Time) (bool, int, string) {
 	if route.policy == nil {
 		return true, http.StatusOK, ""
@@ -50,13 +41,6 @@ func (g *Gateway) authorizePolicy(route compiledRoute, r *http.Request, hasAPIKe
 		}
 	}
 
-	if err := processRequestBody(route.policy, r); err != nil {
-		if err == errPayloadTooLarge {
-			return false, http.StatusRequestEntityTooLarge, "payload too large"
-		}
-		return false, http.StatusBadRequest, "bad request"
-	}
-
 	if route.policy.RequireAPIKey && !hasAPIKeyUser {
 		return false, http.StatusUnauthorized, "unauthorized"
 	}
@@ -70,6 +54,15 @@ func (g *Gateway) authorizePolicy(route compiledRoute, r *http.Request, hasAPIKe
 
 	if route.policy.rateLimiter != nil && !route.policy.rateLimiter.Allow(clientIP, now) {
 		return false, http.StatusTooManyRequests, "rate limit exceeded"
+	}
+
+	// after auth and rate limiting, so rejected clients can't make us buffer
+	// their bodies
+	if err := processRequestBody(route.policy, r); err != nil {
+		if err == errPayloadTooLarge {
+			return false, http.StatusRequestEntityTooLarge, "payload too large"
+		}
+		return false, http.StatusBadRequest, "bad request"
 	}
 
 	applyRequestHeaders(route.policy, r)
@@ -113,9 +106,11 @@ var errPayloadTooLarge = fmt.Errorf("payload too large")
 var errResponseTooLarge = errors.New("response too large")
 
 const defaultRequestBodyProcessLimit = int64(10 << 20)
+const defaultResponseBodyProcessLimit = int64(10 << 20)
 
 func processRequestBody(policy *compiledPolicy, r *http.Request) error {
-	if policy == nil || !shouldReadBody(r.Method) {
+	// any method can carry a body; ContentLength is 0 only when there is none
+	if policy == nil || r.ContentLength == 0 {
 		return nil
 	}
 	if policy.MaxPayloadBytes > 0 && r.ContentLength > policy.MaxPayloadBytes {
@@ -194,20 +189,29 @@ func applyResponsePolicy(policy *compiledPolicy, resp *http.Response) error {
 		return nil
 	}
 
-	limit := int64(0)
+	limit := defaultResponseBodyProcessLimit
 	if policy.MaxResponseBytes > 0 {
-		limit = policy.MaxResponseBytes + 1
-	} else {
-		limit = 10 << 20
+		limit = policy.MaxResponseBytes
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return err
 	}
-	_ = resp.Body.Close()
 	if policy.MaxResponseBytes > 0 && int64(len(body)) > policy.MaxResponseBytes {
+		// the proxy closes resp.Body when ModifyResponse returns an error
 		return errResponseTooLarge
 	}
+	if policy.MaxResponseBytes <= 0 && int64(len(body)) > defaultResponseBodyProcessLimit {
+		// The body is too large to buffer for the transform. Stream it through
+		// untouched — truncating it while rewriting Content-Length would hand
+		// the client a corrupted response that looks complete.
+		resp.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), resp.Body), resp.Body}
+		return nil
+	}
+	_ = resp.Body.Close()
 	if policy.ResponseTransformFind != "" {
 		body = bytes.ReplaceAll(body, []byte(policy.ResponseTransformFind), []byte(policy.ResponseTransformReplace))
 	}

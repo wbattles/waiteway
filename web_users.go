@@ -190,6 +190,7 @@ func (g *Gateway) handleAPIMyAPIKeyByID(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusInternalServerError, "failed to delete api key")
 		return
 	}
+	g.apiKeyCache.clear()
 	writeJSON(w, http.StatusOK, map[string]string{"message": "api key deleted"})
 }
 
@@ -309,6 +310,7 @@ func (g *Gateway) handleAPIAdminUserByID(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusInternalServerError, "failed to delete user")
 		return
 	}
+	g.apiKeyCache.clear()
 	writeJSON(w, http.StatusOK, map[string]string{"message": "user deleted"})
 }
 

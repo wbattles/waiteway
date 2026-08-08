@@ -38,6 +38,14 @@ func (c *apiKeyCache) get(hashedKey string, now time.Time) (User, bool, bool) {
 	return entry.user, entry.found, true
 }
 
+// clear drops every entry so a deleted key or user takes effect immediately
+// instead of after the TTL. The cache refills on the next lookups.
+func (c *apiKeyCache) clear() {
+	c.mu.Lock()
+	c.entries = map[string]apiKeyCacheEntry{}
+	c.mu.Unlock()
+}
+
 func (c *apiKeyCache) set(hashedKey string, user User, found bool, now time.Time) {
 	c.mu.Lock()
 	if _, exists := c.entries[hashedKey]; !exists && len(c.entries) >= maxAPIKeyCacheEntries {

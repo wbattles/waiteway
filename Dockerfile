@@ -12,9 +12,14 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o waiteway .
 
 FROM alpine:3.22
 
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates \
+    && adduser -D -H -u 65532 waiteway \
+    && mkdir /data \
+    && chown waiteway /data
 WORKDIR /app
 COPY --from=builder /app/waiteway .
+
+USER waiteway
 
 EXPOSE 8080 9090
 

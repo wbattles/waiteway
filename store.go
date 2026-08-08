@@ -105,13 +105,14 @@ CREATE INDEX IF NOT EXISTS idx_api_keys_prefix ON api_keys(key_prefix);
 `
 
 func openStore(dbPath string) (*Store, error) {
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(wal)&_pragma=foreign_keys(1)")
+	db, err := sql.Open("sqlite", dbPath+"?_pragma=journal_mode(wal)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
 	// SQLite only supports one concurrent writer. Limit open connections to
-	// avoid SQLITE_BUSY under load while still allowing concurrent reads.
+	// reduce SQLITE_BUSY under load while still allowing concurrent reads;
+	// busy_timeout above makes a colliding writer wait instead of failing.
 	// In-memory databases are per-connection so they must use exactly one.
 	maxConns := 2
 	if dbPath == ":memory:" {
@@ -393,16 +394,24 @@ func (s *Store) DeleteRoute(index int) error {
 		return err
 	}
 
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
 	var count int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM routes").Scan(&count); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM routes").Scan(&count); err != nil {
 		return err
 	}
 	if count <= 1 {
 		return fmt.Errorf("config needs at least one route")
 	}
 
-	_, err = s.db.Exec("DELETE FROM routes WHERE id = ?", id)
-	return err
+	if _, err := tx.Exec("DELETE FROM routes WHERE id = ?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // --- request logs ---
@@ -732,21 +741,29 @@ func (s *Store) DeletePolicy(index int) error {
 		return err
 	}
 
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
 	var name string
-	if err := s.db.QueryRow("SELECT name FROM policies WHERE id = ?", id).Scan(&name); err != nil {
+	if err := tx.QueryRow("SELECT name FROM policies WHERE id = ?", id).Scan(&name); err != nil {
 		return err
 	}
 
 	var count int
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM routes WHERE policy_name = ?", name).Scan(&count); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM routes WHERE policy_name = ?", name).Scan(&count); err != nil {
 		return err
 	}
 	if count > 0 {
 		return fmt.Errorf("policy is attached to %d route(s)", count)
 	}
 
-	_, err = s.db.Exec("DELETE FROM policies WHERE id = ?", id)
-	return err
+	if _, err := tx.Exec("DELETE FROM policies WHERE id = ?", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func joinLines(items []string) string {
