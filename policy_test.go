@@ -230,6 +230,13 @@ func TestPolicyPayloadLimit(t *testing.T) {
 	if resp.StatusCode != 413 {
 		t.Fatalf("expected 413 for large body, got %d", resp.StatusCode)
 	}
+
+	// the limit applies to any method carrying a body, not just POST/PUT/PATCH
+	req, _ := http.NewRequest(http.MethodDelete, gw.URL+"/test", strings.NewReader("this is way too long for the limit"))
+	resp, _ = http.DefaultClient.Do(req)
+	if resp.StatusCode != 413 {
+		t.Fatalf("expected 413 for large DELETE body, got %d", resp.StatusCode)
+	}
 }
 
 func TestPolicyRequestTransform(t *testing.T) {

@@ -10,7 +10,12 @@ Gateways made simple.
 go run .
 ```
 
-Creates `waiteway.db` on first run with an example route.
+Creates `waiteway.db` on first run with an example route. The SQLite path can
+be given as the first argument (defaults to `./waiteway.db`):
+
+```bash
+go run . /path/to/waiteway.db
+```
 
 Default login: `admin` / `change-me`
 

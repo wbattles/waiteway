@@ -93,8 +93,20 @@ func main() {
 		log.Fatal(err)
 	}
 
-	gwServer := &http.Server{Addr: listen, Handler: gateway.gatewayHandler()}
-	adminServer := &http.Server{Addr: adminListen, Handler: gateway.adminHandler()}
+	// header/idle timeouts only: full read/write timeouts would kill
+	// long-lived proxied streams and websockets
+	gwServer := &http.Server{
+		Addr:              listen,
+		Handler:           gateway.gatewayHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	adminServer := &http.Server{
+		Addr:              adminListen,
+		Handler:           gateway.adminHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 
 	go func() {
 		log.Printf("waiteway admin listening on %s", adminListen)

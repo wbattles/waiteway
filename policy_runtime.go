@@ -12,15 +12,6 @@ import (
 	"time"
 )
 
-func shouldReadBody(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
-		return true
-	default:
-		return false
-	}
-}
-
 func (g *Gateway) authorizePolicy(route compiledRoute, r *http.Request, hasAPIKeyUser bool, clientIP netip.Addr, hasClientIP bool, now time.Time) (bool, int, string) {
 	if route.policy == nil {
 		return true, http.StatusOK, ""
@@ -50,13 +41,6 @@ func (g *Gateway) authorizePolicy(route compiledRoute, r *http.Request, hasAPIKe
 		}
 	}
 
-	if err := processRequestBody(route.policy, r); err != nil {
-		if err == errPayloadTooLarge {
-			return false, http.StatusRequestEntityTooLarge, "payload too large"
-		}
-		return false, http.StatusBadRequest, "bad request"
-	}
-
 	if route.policy.RequireAPIKey && !hasAPIKeyUser {
 		return false, http.StatusUnauthorized, "unauthorized"
 	}
@@ -70,6 +54,15 @@ func (g *Gateway) authorizePolicy(route compiledRoute, r *http.Request, hasAPIKe
 
 	if route.policy.rateLimiter != nil && !route.policy.rateLimiter.Allow(clientIP, now) {
 		return false, http.StatusTooManyRequests, "rate limit exceeded"
+	}
+
+	// after auth and rate limiting, so rejected clients can't make us buffer
+	// their bodies
+	if err := processRequestBody(route.policy, r); err != nil {
+		if err == errPayloadTooLarge {
+			return false, http.StatusRequestEntityTooLarge, "payload too large"
+		}
+		return false, http.StatusBadRequest, "bad request"
 	}
 
 	applyRequestHeaders(route.policy, r)
@@ -116,7 +109,8 @@ const defaultRequestBodyProcessLimit = int64(10 << 20)
 const defaultResponseBodyProcessLimit = int64(10 << 20)
 
 func processRequestBody(policy *compiledPolicy, r *http.Request) error {
-	if policy == nil || !shouldReadBody(r.Method) {
+	// any method can carry a body; ContentLength is 0 only when there is none
+	if policy == nil || r.ContentLength == 0 {
 		return nil
 	}
 	if policy.MaxPayloadBytes > 0 && r.ContentLength > policy.MaxPayloadBytes {

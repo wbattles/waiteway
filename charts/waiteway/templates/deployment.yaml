@@ -1,3 +1,6 @@
+{{- if gt (int .Values.replicaCount) 1 }}
+{{- fail "waiteway uses SQLite on a single ReadWriteOnce volume; replicaCount must be 1" }}
+{{- end }}
 {{- $secretName := default (printf "%s-admin" .Release.Name) .Values.admin.existingSecret }}
 apiVersion: apps/v1
 kind: Deployment
@@ -20,10 +23,18 @@ spec:
       {{- if .Values.serviceAccount.create }}
       serviceAccountName: {{ .Values.serviceAccount.name | default .Release.Name }}
       {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: waiteway
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           args:
             - /data/waiteway.db
           ports:
