@@ -363,7 +363,7 @@ func shouldCacheRouteResponse(route compiledRoute, r *http.Request) bool {
 	if route.policy.RequireAPIKey || route.policy.RequireUserAuth {
 		return false
 	}
-	if r.Header.Get("Authorization") != "" || r.Header.Get("X-API-Key") != "" {
+	if r.Header.Get("Authorization") != "" || r.Header.Get("X-API-Key") != "" || r.Header.Get("Cookie") != "" {
 		return false
 	}
 	return true

@@ -15,7 +15,7 @@ func normalizeUsername(username string) (string, error) {
 	}
 	for _, r := range username {
 		if !isUsernameRune(r) {
-			return "", fmt.Errorf("username may only contain letters, digits, '.', '_' and '-'")
+			return "", fmt.Errorf("username may only contain a-z, A-Z, 0-9, '.', '_' and '-'")
 		}
 	}
 	return username, nil

@@ -420,12 +420,18 @@ func TestPolicyCacheSkipsRequestsWithCredentials(t *testing.T) {
 	io.ReadAll(resp.Body)
 	resp.Body.Close()
 
-	// a plain request must not be served the credentialed response
+	req, _ = http.NewRequest("GET", gw.URL+"/test", nil)
+	req.Header.Set("Cookie", "session=abc123")
+	resp, _ = http.DefaultClient.Do(req)
+	io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	// a plain request must not be served either credentialed response
 	resp, _ = http.Get(gw.URL + "/test")
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if string(body) != "call 2" {
-		t.Fatalf("expected 'call 2', got %q", string(body))
+	if string(body) != "call 3" {
+		t.Fatalf("expected 'call 3', got %q", string(body))
 	}
 }
 
