@@ -1,7 +1,5 @@
 # Waiteway
 
-[![Casino funds](https://img.shields.io/badge/Casino_funds-Ko--fi-ff5f5f?logo=ko-fi&logoColor=white)](https://ko-fi.com/wbattles)
-
 Gateways made simple.
 
 ## Run
@@ -130,6 +128,23 @@ The first admin is created on startup if no users exist. Set `WAITEWAY_ADMIN_USE
 | `WAITEWAY_LISTEN` | `:8080` | gateway listen address |
 | `WAITEWAY_ADMIN_LISTEN` | `:9090` | admin listen address |
 | `WAITEWAY_CA_CERT` | unset | path to a PEM file with extra root certs (see [Private certificates](#private-certificates)) |
+
+## Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+Use [conventional commits](https://www.conventionalcommits.org/) on PRs merged to main:
+
+- `fix:` — patch release
+- `feat:` — minor release
+- `feat!:` / `BREAKING CHANGE:` — major release
+- `chore:`, `ci:`, `docs:`, `test:`, `refactor:` — no release
+
+Deployment is continuous: every release-triggering merge to main automatically
+updates and merges the release PR, tags the release, publishes the image to
+GHCR, and publishes the chart. Flux picks up the new image tag from there.
+Nothing else publishes: image tags are only ever written once, at release.
+
+Never edit `version.txt`, `CHANGELOG.md`, or the chart versions by hand.
 
 ## Private certificates
 
